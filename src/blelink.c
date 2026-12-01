@@ -1,5 +1,6 @@
 // BLE test. Advertises as "ECExo" so the laptop can find and connect to it and sends a counter to the laptop as a notification
-// Sources: Adapted from ESP-IDF example bluetooth/nimble/bleprph (Apache-2.0). I kept only the init sequence, advertising and connect/disconnect handling.
+// Sources: Edidiong Ekong.
+// Adapted from ESP-IDF example bluetooth/nimble/bleprph (Apache-2.0). I kept only the init sequence, advertising and connect/disconnect handling.
 
 #include <stdio.h>
 #include <string.h>
@@ -22,15 +23,13 @@ static uint8_t own_addr_type;
 static volatile uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static volatile bool notify_enabled = false;
 
-static int telemAccess(uint16_t conn_handle, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg);
+static int telemAccess(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg);
 static void onSync(void);
 static void hostTask(void *param);
 static int gapEvent(struct ble_gap_event *event, void *arg);
 static void bleAdvertise(void);
-void bleLinkInit(void);
-static void notifyCounter(void *arg);
 
-static int telemAccess(uint16_t conn_handle, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg) {
+static int telemAccess(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg) {
     return 0;
 }
 
@@ -88,6 +87,7 @@ static int gapEvent(struct ble_gap_event *event, void *arg) {
             break;
         case BLE_GAP_EVENT_MTU: 
             printf("MTU: %d\n", event->mtu.value);
+            break;
         case BLE_GAP_EVENT_ADV_COMPLETE:
             bleAdvertise();
             break;
@@ -129,26 +129,6 @@ static void bleAdvertise(void) {
     }
 }
 
-static void notifyCounter(void *arg) {
-    uint8_t counter = 0;
-
-    while (1) {
-        if (conn_handle != BLE_HS_CONN_HANDLE_NONE && notify_enabled) {
-            struct os_mbuf *om = ble_hs_mbuf_from_flat(&counter, sizeof(counter));
-
-            if (om != NULL) {
-                int rc = ble_gatts_notify_custom(conn_handle, telem_val_handle, om);
-                if (rc == 0) {
-                    counter++;
-                } else {
-                    printf("notify failed: %d\n", rc);
-                }
-            }
-        }
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
-}
-
 void bleLinkInit(void) {
     if (nimble_port_init() != ESP_OK) {
         printf("Port init failed\n");
@@ -171,11 +151,6 @@ void bleLinkInit(void) {
         return;
     }
 
-    if(nimble_port_init() != ESP_OK) {
-        printf("Error\n");
-        return;
-    }
- 
     rc = ble_svc_gap_device_name_set("ECExo");
     if(rc != 0) {
         printf("device name failed: %d\n", rc);
@@ -183,5 +158,16 @@ void bleLinkInit(void) {
     }
 
     nimble_port_freertos_init(hostTask);
-    xTaskCreate(notifyCounter, "notify", 4096, NULL, 5, NULL);
+}
+
+int bleLinkNotify(const uint8_t *data, size_t len) {
+    if (conn_handle == BLE_HS_CONN_HANDLE_NONE || !notify_enabled) {
+        return -1;
+    }
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(data, len);
+    if (om == NULL) {
+        return -1;
+    }
+
+    return ble_gatts_notify_custom(conn_handle, telem_val_handle, om);
 }

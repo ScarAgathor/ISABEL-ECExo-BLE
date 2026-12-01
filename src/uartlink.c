@@ -4,6 +4,7 @@
 #include "freertos/task.h"
 #include "uartlink.h"
 #include <stdio.h>
+#include "blelink.h"
 
 static void rxTask(void*);
 static void txTask(void*);
@@ -40,7 +41,7 @@ static void rxTask(void *arg) {
             if(buf[i] != expected) {
                 printf("Missed expected: %u | received: %u \n", expected, buf[i]);
             }
-
+            bleLinkNotify(&buf[i], 1);
             expected = buf[i] + 1;
         }
     }
